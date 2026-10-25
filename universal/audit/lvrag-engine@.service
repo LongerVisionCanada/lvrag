@@ -1,0 +1,23 @@
+[Unit]
+Description=LVRAG Engine - %i
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/lvrag-universal-v0.2
+ExecStart=/usr/bin/python3 -B /home/ubuntu/lvrag-universal-v0.2/engine/lvrag_universal_preview_v0_2.py --mode serve --release /home/ubuntu/lvrag-universal-v0.2/releases/%i --host 127.0.0.1 --port ${LVRAG_PORT}
+EnvironmentFile=/etc/lvrag/engine-%i.conf
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target
