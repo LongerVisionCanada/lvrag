@@ -49,7 +49,7 @@ def main():
             if e.get('status') != 'normalized':
                 continue
             t = (k / e['normalized_path']).read_text(encoding='utf-8')
-            (cross if sid in ('wikipedia', 'baidu') else texts)[sid] = t
+            (cross if sid in ('wikipedia', 'baidu', 'weixin') else texts)[sid] = t
         records, problems, ids = [], [], set()
         for c in draft['claims']:
             cid = c['id']
@@ -57,7 +57,7 @@ def main():
                 problems.append(f'{cid}: bad or duplicate id')
             ids.add(cid)
             src = texts.get(c['source'])
-            if src is None or reg[c['source']]['layer'] not in ('biography', 'works'):
+            if src is None or reg[c['source']]['layer'] not in ('biography', 'works', 'novel'):
                 problems.append(f'{cid}: source {c["source"]} missing or not a primary text')
                 continue
             basis = 'exact'
@@ -104,7 +104,7 @@ def main():
               f'- 越界词（命中就回答“不敢妄言”）：{"、".join(packet["blocked_phrases"]) or "无"}'
               + (f'（{packet["blocked_reason"]}）' if packet['blocked_reason'] else ''), '']
         for r in records:
-            hit = '；'.join(f'{"维基" if s == "wikipedia" else "百度"} {len(h)}/{len(r["check_terms"])}'
+            hit = '；'.join(f'{ {"wikipedia": "维基", "baidu": "百度", "weixin": "微信百科"}[s]} {len(h)}/{len(r["check_terms"])}'
                            for s, h in r['crosscheck_hits'].items())
             md += [f'## {r["knowledge_id"]} {r["title"]}', '',
                    f'- 断言：{r["claim"]}', f'- 引文（{r["source_title"]}）：「{r["quote"]}」',

@@ -33,7 +33,9 @@ UA = 'LVRAG-SourceResearch/0.3 (private research; MediaWiki API)'
 WS, WP = 'https://zh.wikisource.org', 'https://zh.wikipedia.org'
 SJ = '史記 (維基文庫點校本)/'
 JT, XT = '舊唐書 (維基文庫點校本)/', '新唐書 (維基文庫點校本)/'
-ERAS = {'chunqiu': '春秋', 'zhanguo': '战国', 'three-kingdoms': '三国', 'tangshi': '唐诗', 'songci': '宋词'}
+ERAS = {'chunqiu': '春秋', 'zhanguo': '战国', 'three-kingdoms': '三国', 'tangshi': '唐诗', 'songci': '宋词',
+        'shenhua': '神话传说'}
+FS = '封神演義/'
 
 # source_id -> (wikisource title, layer). layer: biography = 正史本传; works = 本人作品
 PERSONAS = {
@@ -95,6 +97,16 @@ PERSONAS = {
                        **{f'mengzi-{i:02d}': (f'孟子/{t}', 'works') for i, t in enumerate(
                            ['梁惠王上', '梁惠王下', '公孫丑上', '公孫丑下', '滕文公上', '滕文公下', '離婁上',
                             '離婁下', '萬章上', '萬章下', '告子上', '告子下', '盡心上', '盡心下'], 1)}}),
+    # 二次元/神话传说 (2026-12-16): the quotable text is the Ming novel 《封神演义》 (public domain),
+    # 第十二至十四回 (哪吒出世、闹海、莲花化身). Modern films (魔童降世/魔童闹海) are out of scope.
+    'nezha': dict(era='shenhua', name='哪吒', en='Nezha', aliases=['灵珠子', '李哪吒'],
+                  wikipedia='哪吒', baidu='哪吒', weixin='https://baike.weixin.qq.com/v101051492.htm',
+                  source_rule='《封神演义》原文 (zh.wikisource) is quotable; 维基百科 / 百度百科 cross-check only',
+                  ws={f'fengshen-{n:03d}': (FS + f'卷{n:03d}', 'novel') for n in (12, 13, 14)}),
+    'aobing': dict(era='shenhua', name='敖丙', en='Ao Bing', aliases=['龙三太子', '东海龙王三太子'],
+                   wikipedia='敖丙', baidu='敖丙', weixin='https://baike.weixin.qq.com/v10161381.htm',
+                   source_rule='《封神演义》原文 (zh.wikisource) is quotable; 维基百科 / 百度百科 cross-check only',
+                   ws={f'fengshen-{n:03d}': (FS + f'卷{n:03d}', 'novel') for n in (12, 13, 14, 99)}),
     'dufu': dict(era='tangshi', name='杜甫', en='Du Fu', aliases=['杜子美', '杜少陵', '杜工部', '诗圣'],
                  wikipedia='杜甫', baidu='杜甫',
                  ws={'jiutangshu-190x': (JT + '卷190下', 'biography'), 'xintangshu-201': (XT + '卷201', 'biography'),
@@ -232,6 +244,43 @@ def baidu_page(name, url=None):
     return text, {'title': title, 'url': url, 'final_url': final, 'blocked': blocked}
 
 
+def weixin_page(url):
+    """微信百科 (baike.weixin.qq.com): the article body is in the Next.js flight data, not the HTML."""
+    body, final = http(url)
+    text = body.decode('utf-8', 'replace')
+    m = re.search(r'<title>(.*?)</title>', text, re.S)
+    return text, {'title': html.unescape(m.group(1)).strip() if m else '', 'url': url, 'final_url': final,
+                  'blocked': '_ 百科' not in (m.group(1) if m else '')}
+
+
+def weixin_text(raw):
+    out = []
+
+    def walk(x):
+        if isinstance(x, dict):
+            if x.get('type') == 'heading':
+                out.append('\n## ')
+            for k, v in x.items():
+                if k in ('text', 'content') and isinstance(v, str):
+                    out.append(v)
+                else:
+                    walk(v)
+            if x.get('type') in ('paragraph', 'heading'):
+                out.append('\n')
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+    for m in re.finditer(r'self\.__next_f\.push\((\[.*?\])\)</script>', raw, re.S):
+        try:
+            arr = json.loads(m.group(1))
+            payload = arr[1]
+            walk(json.loads(payload[payload.find(':') + 1:]))
+        except Exception:
+            continue
+    t = re.sub(r'\n{3,}', '\n\n', ''.join(out))
+    return unicodedata.normalize('NFC', T2S.convert(t))
+
+
 def scaffold(pid, cfg, pdir):
     era_dir = pdir.parent
     era_dir.mkdir(parents=True, exist_ok=True)
@@ -261,12 +310,14 @@ def fetch_persona(pid, cfg, refetch, baidu_url, delay, no_baidu=False):
     reg = json.loads(reg_path.read_text(encoding='utf-8')) if reg_path.exists() else {
         'schema_version': '0.2', 'ip_id': pid, 'name': cfg['name'], 'aliases': cfg['aliases'], 'era': cfg['era'],
         'created_date': dt.date.today().isoformat(),
-        'source_rule': '正史本传 + 本人作品 (zh.wikisource) are quotable; 维基百科 / 百度百科 cross-check only',
+        'source_rule': cfg.get('source_rule', '正史本传 + 本人作品 (zh.wikisource) are quotable; 维基百科 / 百度百科 cross-check only'),
         'notice': 'Snapshots are fetched and normalized, NOT fact-checked. Nothing here is a verified fact.',
         'sources': {}}
     jobs = [('wikipedia', 'encyclopedia', 'cross-check only')] + \
            [(sid, layer, 'quotable primary text') for sid, (_, layer) in cfg['ws'].items()] + \
-           ([] if no_baidu else [('baidu', 'encyclopedia', 'cross-check only; not quoted (Baidu terms restrict reuse)')])
+           ([] if no_baidu else [('baidu', 'encyclopedia', 'cross-check only; not quoted (Baidu terms restrict reuse)')]) + \
+           ([('weixin', 'encyclopedia', 'cross-check only; not quoted (微信百科, user-supplied link 2026-12-16)')]
+            if cfg.get('weixin') else [])
     for sid, layer, usage in jobs:
         old = reg['sources'].get(sid)
         if old and old.get('status') == 'normalized' and not refetch and not (sid == 'baidu' and baidu_url):
@@ -274,6 +325,8 @@ def fetch_persona(pid, cfg, refetch, baidu_url, delay, no_baidu=False):
         try:
             if sid == 'wikipedia':
                 raw, meta = mw_page(WP, cfg['wikipedia'], variant='zh-cn')
+            elif sid == 'weixin':
+                raw, meta = weixin_page(cfg['weixin'])
             elif sid == 'baidu':
                 link = kdir / 'sources' / 'baidu-link.txt'
                 raw, meta = baidu_page(cfg['baidu'], baidu_url or (link.read_text().strip() if link.exists() else None))
@@ -292,7 +345,7 @@ def fetch_persona(pid, cfg, refetch, baidu_url, delay, no_baidu=False):
             entry['status'] = 'blocked'
             print(f'  {pid}/{sid}: BLOCKED (need a baike.baidu.com/link?url=... share link)')
         else:
-            text, variants = normalize(raw)
+            text, variants = (weixin_text(raw), []) if sid == 'weixin' else normalize(raw)
             out = kdir / 'normalized' / f'{sid}.zh-Hans.txt'
             out.write_text(text, encoding='utf-8')
             entry.update(status='normalized', normalized_path=f'normalized/{sid}.zh-Hans.txt',
