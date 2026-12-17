@@ -27,6 +27,14 @@ ROOT = Path(__file__).resolve().parents[1]
 RELEASE_DIR = {'guangong': 'guangong-v0.3'}
 
 
+def latest_release(name):
+    """<name> or its highest revision <name>-rN (frozen releases are never modified; a fix is a new revision)."""
+    base = ROOT / 'universal/releases'
+    revs = sorted((int(m.group(1)), d) for d in base.glob(f'{name}-r*')
+                  if (m := __import__('re').fullmatch(rf'{name}-r(\d+)', d.name)))
+    return revs[-1][1] if revs else base / name
+
+
 def discover():
     out = {}
     for rt in sorted((ROOT / 'ips').glob('*/*/persona-private/runtime.json')):
@@ -34,7 +42,7 @@ def discover():
         if pdir.name in out:
             raise SystemExit(f'STOP: persona {pdir.name} found twice under ips/')
         out[pdir.name] = {'era': pdir.parent.name,
-                          'release': ROOT / 'universal/releases' / RELEASE_DIR.get(pdir.name, pdir.name),
+                          'release': latest_release(RELEASE_DIR.get(pdir.name, pdir.name)),
                           'stories': pdir / 'knowledge/original/stories', 'runtime': rt}
     return out
 

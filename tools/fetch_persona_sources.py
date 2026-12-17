@@ -34,7 +34,9 @@ WS, WP = 'https://zh.wikisource.org', 'https://zh.wikipedia.org'
 SJ = '史記 (維基文庫點校本)/'
 JT, XT = '舊唐書 (維基文庫點校本)/', '新唐書 (維基文庫點校本)/'
 ERAS = {'chunqiu': '春秋', 'zhanguo': '战国', 'three-kingdoms': '三国', 'tangshi': '唐诗', 'songci': '宋词',
-        'shenhua': '神话传说'}
+        'shenhua': '神话传说', 'nihon': '日本经典'}
+WPJ = 'https://ja.wikipedia.org'
+AZ = 'https://www.aozora.gr.jp/cards/'
 FS = '封神演義/'
 
 # source_id -> (wikisource title, layer). layer: biography = 正史本传; works = 本人作品
@@ -107,6 +109,27 @@ PERSONAS = {
                    wikipedia='敖丙', baidu='敖丙', weixin='https://baike.weixin.qq.com/v10161381.htm',
                    source_rule='《封神演义》原文 (zh.wikisource) is quotable; 维基百科 / 百度百科 cross-check only',
                    ws={f'fengshen-{n:03d}': (FS + f'卷{n:03d}', 'novel') for n in (12, 13, 14, 99)}),
+    # 二次元/日本经典 (2026-12-16): quotable text = 青空文库 public-domain Japanese retellings.
+    'momotaro': dict(era='nihon', name='桃太郎', en='Momotaro', aliases=['桃太郎'], lang='ja',
+                  wikipedia='桃太郎', wikipedia_ja='桃太郎', baidu='桃太郎',
+                  source_rule='青空文库公有领域日文原文 (楠山正雄《桃太郎》) is quotable; 维基百科（中文、日文）cross-check only',
+                  ws={}, aozora={'aozora-kusuyama-momotaro': AZ + '000329/card18376.html'}),
+    'kaguyahime': dict(era='nihon', name='辉夜姬', en='Princess Kaguya', aliases=['赫映姬', '竹取公主', 'かぐや姫'], lang='ja',
+                  wikipedia='竹取物语', wikipedia_ja='竹取物語', baidu='辉夜姬',
+                  source_rule='青空文库公有领域日文原文 (和田万吉《竹取物語》现代语译) is quotable; 维基百科（中文、日文）cross-check only',
+                  ws={}, aozora={'aozora-wada-taketori': AZ + '001072/card48310.html'}),
+    'urashima': dict(era='nihon', name='浦岛太郎', en='Urashima Taro', aliases=['浦岛'], lang='ja',
+                  wikipedia='浦島太郎', wikipedia_ja='浦島太郎', baidu='浦岛太郎',
+                  source_rule='青空文库公有领域日文原文 (楠山正雄《浦島太郎》) is quotable; 维基百科（中文、日文）cross-check only',
+                  ws={}, aozora={'aozora-kusuyama-urashima': AZ + '000329/card3390.html'}),
+    'issunboshi': dict(era='nihon', name='一寸法师', en='Issun-boshi', aliases=['一寸法師'], lang='ja',
+                  wikipedia='一寸法師', wikipedia_ja='一寸法師', baidu='一寸法师',
+                  source_rule='青空文库公有领域日文原文 (楠山正雄《一寸法師》) is quotable; 维基百科（中文、日文）cross-check only',
+                  ws={}, aozora={'aozora-kusuyama-issunboshi': AZ + '000329/card43457.html'}),
+    'kintaro': dict(era='nihon', name='金太郎', en='Kintaro', aliases=['坂田金时', '坂田金時'], lang='ja',
+                  wikipedia='金太郎', wikipedia_ja='金太郎', baidu='金太郎',
+                  source_rule='青空文库公有领域日文原文 (楠山正雄《金太郎》) is quotable; 维基百科（中文、日文）cross-check only',
+                  ws={}, aozora={'aozora-kusuyama-kintaro': AZ + '000329/card18337.html'}),
     'dufu': dict(era='tangshi', name='杜甫', en='Du Fu', aliases=['杜子美', '杜少陵', '杜工部', '诗圣'],
                  wikipedia='杜甫', baidu='杜甫',
                  ws={'jiutangshu-190x': (JT + '卷190下', 'biography'), 'xintangshu-201': (XT + '卷201', 'biography'),
@@ -244,6 +267,35 @@ def baidu_page(name, url=None):
     return text, {'title': title, 'url': url, 'final_url': final, 'blocked': blocked}
 
 
+class TextJa(Text):
+    """Aozora / ja.wikipedia: also drops ruby readings (<rt>, <rp>) so the base text stays verbatim."""
+    SKIP_TAGS = Text.SKIP_TAGS | {'rt', 'rp'}
+
+
+def normalize_ja(raw_html):
+    """Japanese text: NO OpenCC (it would rewrite kanji); NFC only."""
+    p = TextJa()
+    m = re.search(r'<div class="main_text">([\s\S]*?)<div class="bibliographical_information">', raw_html)
+    p.feed(m.group(1) if m else raw_html)
+    return unicodedata.normalize('NFC', p.text()).rstrip() + '\n', []
+
+
+def aozora_page(card_url):
+    """Card page -> the XHTML edition of the text (Shift_JIS). Returns the text page's HTML."""
+    body, _ = http(card_url)
+    card = body.decode('utf-8', 'replace')
+    m = re.search(r'href="(\./files/[^"]+\.html)"', card)
+    if not m:
+        raise ValueError(f'{card_url}: no XHTML file link on the card page')
+    flag = re.search(r'作品著作権フラグ[\s\S]{0,80}?<td>([^<]+)</td>', card)
+    url = urllib.parse.urljoin(card_url, m.group(1))
+    raw, _ = http(url)
+    text = raw.decode('cp932', 'replace')
+    t = re.search(r'<title>(.*?)</title>', text, re.S)
+    return text, {'title': html.unescape(t.group(1)).strip() if t else '', 'url': url, 'card_url': card_url,
+                  'copyright_flag': flag.group(1).strip() if flag else None}
+
+
 def weixin_page(url):
     """微信百科 (baike.weixin.qq.com): the article body is in the Next.js flight data, not the HTML."""
     body, final = http(url)
@@ -314,6 +366,8 @@ def fetch_persona(pid, cfg, refetch, baidu_url, delay, no_baidu=False):
         'notice': 'Snapshots are fetched and normalized, NOT fact-checked. Nothing here is a verified fact.',
         'sources': {}}
     jobs = [('wikipedia', 'encyclopedia', 'cross-check only')] + \
+           ([('wikipedia-ja', 'encyclopedia', 'cross-check only')] if cfg.get('wikipedia_ja') else []) + \
+           [(sid, 'folktale', 'quotable primary text (青空文库, public domain)') for sid in cfg.get('aozora', {})] + \
            [(sid, layer, 'quotable primary text') for sid, (_, layer) in cfg['ws'].items()] + \
            ([] if no_baidu else [('baidu', 'encyclopedia', 'cross-check only; not quoted (Baidu terms restrict reuse)')]) + \
            ([('weixin', 'encyclopedia', 'cross-check only; not quoted (微信百科, user-supplied link 2026-12-16)')]
@@ -325,6 +379,10 @@ def fetch_persona(pid, cfg, refetch, baidu_url, delay, no_baidu=False):
         try:
             if sid == 'wikipedia':
                 raw, meta = mw_page(WP, cfg['wikipedia'], variant='zh-cn')
+            elif sid == 'wikipedia-ja':
+                raw, meta = mw_page(WPJ, cfg['wikipedia_ja'])
+            elif sid in cfg.get('aozora', {}):
+                raw, meta = aozora_page(cfg['aozora'][sid])
             elif sid == 'weixin':
                 raw, meta = weixin_page(cfg['weixin'])
             elif sid == 'baidu':
@@ -345,7 +403,8 @@ def fetch_persona(pid, cfg, refetch, baidu_url, delay, no_baidu=False):
             entry['status'] = 'blocked'
             print(f'  {pid}/{sid}: BLOCKED (need a baike.baidu.com/link?url=... share link)')
         else:
-            text, variants = (weixin_text(raw), []) if sid == 'weixin' else normalize(raw)
+            text, variants = (weixin_text(raw), []) if sid == 'weixin' else \
+                normalize_ja(raw) if (sid == 'wikipedia-ja' or sid in cfg.get('aozora', {})) else normalize(raw)
             out = kdir / 'normalized' / f'{sid}.zh-Hans.txt'
             out.write_text(text, encoding='utf-8')
             entry.update(status='normalized', normalized_path=f'normalized/{sid}.zh-Hans.txt',

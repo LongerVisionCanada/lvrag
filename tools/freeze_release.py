@@ -43,6 +43,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('persona')
     ap.add_argument('--releases', default=str(ROOT / 'universal/releases'))
+    ap.add_argument('--revision', type=int, help='freeze a corrected release as <persona>-rN (N>=2); the old release stays as it is')
     a = ap.parse_args()
     ev = persona_dir(a.persona) / 'knowledge/evaluation'
     packet_raw = (ev / 'review-packet.json').read_bytes()
@@ -60,7 +61,15 @@ def main():
                 if dec['decisions'].get(r['knowledge_id'], {}).get('decision') == 'approved_as_attributed_record']
     if not approved:
         raise SystemExit('STOP: nothing approved')
-    target = Path(a.releases) / a.persona
+    target = Path(a.releases) / (a.persona if not a.revision else f'{a.persona}-r{a.revision}')
+    supersedes = None
+    if a.revision:
+        if a.revision < 2:
+            raise SystemExit('STOP: --revision starts at 2')
+        prev = Path(a.releases) / (a.persona if a.revision == 2 else f'{a.persona}-r{a.revision - 1}')
+        if not prev.exists():
+            raise SystemExit(f'STOP: previous release {prev} not found')
+        supersedes = prev.name
     if target.exists():
         raise SystemExit(f'STOP: {target} exists; frozen releases are never modified')
 
@@ -91,7 +100,8 @@ def main():
                      'source_decisions_sha256': dec_sha, 'source_packet_sha256': packet_sha,
                      'reviewer': dec['reviewer'], 'reviewed_at': dec['reviewed_at'],
                      'frozen_at': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
-                     'approved': len(approved), 'left_out': len(packet['records']) - len(approved)})
+                     'approved': len(approved), 'left_out': len(packet['records']) - len(approved),
+                     **({'supersedes': supersedes} if supersedes else {})})
     tmp = target.with_name(target.name + '.tmp')
     if tmp.exists():
         shutil.rmtree(tmp)

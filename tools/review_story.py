@@ -48,8 +48,8 @@ def check(d):
     problems, located = [], []
     if field(meta, 'event_id') != d.name:
         problems.append('event_id does not match the directory name')
-    # novel = 《封神演义》等公有领域神魔小说，只用于二次元/神话传说人物；《三国演义》仍然排除
-    if field(meta, 'layer') not in ('zhengshi', 'zishu', 'peizhu', 'culture', 'original', 'works', 'novel'):
+    # novel = 《封神演义》等公有领域神魔小说，folktale = 青空文库公有领域民间故事；只用于二次元人物；《三国演义》仍然排除
+    if field(meta, 'layer') not in ('zhengshi', 'zishu', 'peizhu', 'culture', 'original', 'works', 'novel', 'folktale'):
         problems.append(f"layer {field(meta, 'layer')!r} is not an allowed layer (演义 is excluded)")
     qs = quotes(meta)
     if not qs:
